@@ -1,11 +1,13 @@
 importScripts('match.js');
 const enc = v => { v = Math.min(1, Math.max(0, v)); return v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055; };
-// nx: edits another program already applied to the JPEG {gain:[r,g,b], exp, hi, sh, sat}. They are taken out of the learned look, so they stay adjustable.
+// nx: edits another program already applied to the JPEG {gain:[r,g,b], exp, hi, sh, sat, con, vig, curve: table}. They are taken out of the learned look, so they stay adjustable.
+const contrast = (x, k) => { const S = x * x * (3 - 2 * x), F = x + (x - S); return k >= 0 ? x + (S + (S - x) * .35 * k - x) * k : x + (F + (.5 - F) * .35 - x) * -k; }; // as in the "tone" shader
+const undo = (f, y) => { let a = 0, b = 1; for (let i = 0; i < 14; i++) { const m = (a + b) / 2; f(m) < y ? a = m : b = m; } return (a + b) / 2; };
 function attempt(m, j, at, nx) {
   let S = Match.sampleGrid(m.half, m.w, m.h, j.d, j.w, j.h, 320, at), mid;
   if (m.adobe) for (const s of S) { const l = s.y.map(v => v ** 2.19921875); s.y = [1.39836 * l[0] - .39836 * l[1], l[1], -.04293 * l[1] + 1.04293 * l[2]].map(enc); } // camera JPEG was Adobe RGB
   if (nx) {
-    const k = 1 + nx.sat, e = 2 ** nx.exp; for (const s of S) { const l = .2126 * s.y[0] + .7152 * s.y[1] + .0722 * s.y[2]; s.y = s.y.map(v => Math.min(1, Math.max(0, l + (v - l) / k))); s.o = s.c; s.c = s.c.map((v, i) => v * e * nx.gain[i]); }
+    const k = 1 + nx.sat, e = 2 ** nx.exp; for (const s of S) { if (nx.curve) s.y = s.y.map(v => undo(x => nx.curve[x * 1023 + .5 | 0], v)); const l = .2126 * s.y[0] + .7152 * s.y[1] + .0722 * s.y[2]; s.y = s.y.map(v => Math.min(1, Math.max(0, l + (v - l) / k))); if (nx.con) s.y = s.y.map(v => undo(x => contrast(x, nx.con), v)); const g = e * 2 ** (nx.vig * 1.2 * s.r2); s.o = s.c; s.c = s.c.map((v, i) => v * g * nx.gain[i]); }
     if (nx.hi || nx.sh) {
       mid = Match.midStop(Match.fit(S.filter((_, i) => i % 6 === 0), m.rgbCam).curve); const { w, h } = m.small, A = Match.areas(m.small);
       const at = (u, v) => { const x = Math.min(w - 1.001, Math.max(0, u * w - .5)), y = Math.min(h - 1.001, Math.max(0, v * h - .5)), i = x | 0, k = y | 0, f = x - i, g = y - k, q = (a, b, c) => A[((k + b) * w + i + a) * 4 + c], z = c => (q(0, 0, c) * (1 - f) + q(1, 0, c) * f) * (1 - g) + (q(0, 1, c) * (1 - f) + q(1, 1, c) * f) * g; return [z(0), z(1)]; };

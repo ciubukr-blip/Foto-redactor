@@ -265,7 +265,21 @@ Taken over from Capture NX 2|Preluate din Capture NX 2
 Kept in the look, not adjustable|Păstrate în aspect, fără să poată fi modificate
 Settings copied from|Setări copiate de la
 Select other photos, right-click, Apply settings.|Selectează alte poze, clic dreapta, „Aplică setările”.
-Edit this photo|Editează poza
+Open in Editor|Deschide în editor
+Compare Images|Compară imaginile
+In Editor (edit side by side)|În editor (una lângă alta, le poți edita)
+Full screen (zoom together)|Pe tot ecranul (se măresc împreună)
+Compare in editor|Compară în editor
+Open photos side by side|Pozele deschise, una lângă alta
+Open at least two photos first|Deschide mai întâi cel puțin două poze
+Rename|Redenumește
+Rename...|Redenumește...
+Protect File|Protejează fișierul
+New Folder|Folder nou
+New Folder...|Folder nou...
+This name cannot be used|Numele acesta nu poate fi folosit
+A file with this name already exists|Există deja un fișier cu acest nume
+This photo has no adjustments yet|Poza nu are încă ajustări
 Compare|Compară
 Compare selected photos|Compară pozele selectate
 Compare (select 2 to 5 photos)|Compară (selectează 2–5 poze)
@@ -274,6 +288,7 @@ Apply settings|Aplică setările
 Show in folder|Arată în folder
 Wheel: zoom all. Drag: move all.|Rotița: mărește toate. Trage: mută toate.
 Remove from comparison|Scoate din comparație
+Tone curve|Curbă de tonuri
 Approximate camera colors|Culorile aparatului, aproximativ
 Maximum|Maximă
 Very high|Foarte mare

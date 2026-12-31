@@ -34,7 +34,7 @@ void main(){vec2 u=imgUv();vec3 c=src(u);
    c=mix(c,src(u+spotO[i])*clamp(k,.2,5.),(1.-smoothstep(.65,1.,q))*spot[i].w);}}
  vec2 d=(u-.5)*asp;float r2=dot(d,d)*4./dot(asp,asp);
  vec3 g=mix(wb,vec3(max(wb.r,max(wb.g,wb.b))),smoothstep(.7,1.,min(c.r,min(c.g,c.b)))); // blown highlights stay neutral
- c*=g*expo*(1.+vig*r2*r2);
+ c*=g*expo*exp2(vig*1.2*r2); // 50 = the usual correction of Capture NX 2
  float l=max(c.g*.6+c.r*.3+c.b*.1,1e-6);
  if(hiP>0.||shP>0.){ // on sensor data: move whole areas up or down in stops, leaving the detail inside them alone
   vec2 ab=texture(G,warp(u,1.)).rg;vec3 o=at(warp(u,1.),0.);float b=ab.x*log2(max(o.g*.6+o.r*.3+o.b*.1,6e-5))+ab.y+log2(expo)-mid; // stops above mid-tone
@@ -299,7 +299,7 @@ class Engine {
     const src = im.lv[cl(Math.floor(Math.log2(1 / s) + .01), 0, im.lv.length - 1)], cam = E.cam.on ? E.cam : newEdit().cam, q = E.qf.on ? E.qf : newEdit().qf, l = E.lens.on ? E.lens : newEdit().lens;
     const spots = E.steps.filter(t => t.on).flatMap(t => t.enh.filter(e => e.on && e.type === 'retouch').flatMap(e => e.p.spots)).slice(-48);
     let t = this.tex(W, H); const N = cam.look === 'camera' ? null : im.neutral;
-    this.draw('develop', { T: src, sz: [W, H], wb: wbGain(im, cam.wb), expo: 2 ** q.exp, vig: l.vig / 100, dist: l.dist / 400, caR: l.caR / 20000, caB: l.caB / 20000, hiP: Math.min(1.3, q.hi / 100 + cam.adl / 250), shP: Math.min(1.3, q.sh / 100 + cam.adl / 160), briP: cam.bri / 100, mid: midStop(im), G: q.hi || q.sh || cam.adl ? this.areas(im) : src, raw: im.raw ? 1 : 0, M: im.P ? im.P.M : [1, 0, 0, 0, 1, 0, 0, 0, 1], vg: im.P ? im.P.vg : [0, 0], C: im.curve || src, L: im.lut || this.nul3(), nSpot: spots.length, spot: spots.length ? spots.flatMap(p => [p.x, p.y, p.r, 1]) : undefined, spotO: spots.length ? spots.flatMap(p => [p.dx, p.dy]) : undefined }, t);
+    this.draw('develop', { T: src, sz: [W, H], wb: wbGain(im, cam.wb), expo: 2 ** q.exp, vig: l.vig / 100, dist: l.dist / 400, caR: l.caR / 20000, caB: l.caB / 20000, hiP: Math.min(1.3, Match.hiAmount(q.hi / 100) + cam.adl / 250), shP: Math.min(1.3, q.sh / 100 + cam.adl / 160), briP: cam.bri / 100, mid: midStop(im), G: q.hi || q.sh || cam.adl ? this.areas(im) : src, raw: im.raw ? 1 : 0, M: im.P ? im.P.M : [1, 0, 0, 0, 1, 0, 0, 0, 1], vg: im.P ? im.P.vg : [0, 0], C: im.curve || src, L: im.lut || this.nul3(), nSpot: spots.length, spot: spots.length ? spots.flatMap(p => [p.x, p.y, p.r, 1]) : undefined, spotO: spots.length ? spots.flatMap(p => [p.dx, p.dy]) : undefined }, t);
     if (l.nrL || l.nrC) t = this.nr(t, l.nrL, l.nrC);
     if (cam.con || cam.sat || cam.hue) t = this.pass('tone', t, { con: cam.con / 100, bri: 0, sat: cam.sat / 100, hue: rad(cam.hue) });
     if (cam.sharp) t = this.pass('usm', t, { B: this.blur(t, 1), amt: cam.sharp / 60, thr: .004 });

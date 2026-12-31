@@ -4,7 +4,7 @@ Editor foto RAW local pentru Windows (Sony, Canon, Nikon), cu flux de lucru în 
 
 - `main.js`, `preload.js` – fereastra, fișierele, pornirea decodorului
 - `src/match.js` – reproducerea culorilor aparatului (matrice + curbă + LUT 3D, calculate din JPEG-ul încorporat în RAW)
-- `src/nx2.js` – citește ajustările făcute în Capture NX 2 (expunere, umbre, lumini, saturație, balans de alb)
+- `src/nx2.js` – citește ajustările făcute în Capture NX 2 (expunere, contrast, umbre, lumini, saturație, curbă, vinietare, balans de alb)
 - `src/engine.js` – procesarea pe placa video (WebGL2)
 - `src/app.js` – interfața; `src/i18n.js` – română / engleză
 - `native/rawdec.cpp` – decodorul RAW, peste LibRaw (snapshot b2065d2, https://github.com/LibRaw/LibRaw)
