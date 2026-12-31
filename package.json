@@ -1,0 +1,67 @@
+{
+ "name": "nativ",
+ "version": "1.0.1",
+ "description": "Local RAW photo editor",
+ "main": "main.js",
+ "scripts": {
+  "start": "electron .",
+  "dist": "electron-builder --win nsis"
+ },
+ "keywords": [],
+ "author": "Nativ",
+ "license": "UNLICENSED",
+ "devDependencies": {
+  "electron": "^45.8.3",
+  "electron-builder": "^26.18.0",
+  "utif2": "^4.1.0"
+ },
+ "productName": "Nativ",
+ "private": true,
+ "build": {
+  "appId": "local.nativ.editor",
+  "productName": "Nativ",
+  "electronVersion": "45.8.3",
+  "files": [
+   "main.js",
+   "preload.js",
+   "src/**/*",
+   "build/icon.png"
+  ],
+  "extraResources": [
+   {
+    "from": "bin/rawdec.exe",
+    "to": "bin/rawdec.exe"
+   },
+   {
+    "from": "licenses",
+    "to": "licenses"
+   }
+  ],
+  "win": {
+   "target": [
+    {
+     "target": "nsis",
+     "arch": [
+      "x64"
+     ]
+    }
+   ],
+   "icon": "build/icon.ico"
+  },
+  "nsis": {
+   "oneClick": true,
+   "perMachine": false,
+   "createDesktopShortcut": true,
+   "createStartMenuShortcut": true,
+   "runAfterFinish": true,
+   "artifactName": "Nativ-Setup-${version}.exe"
+  },
+  "electronLanguages": [
+   "en-US",
+   "ro"
+  ],
+  "npmRebuild": false,
+  "compression": "maximum",
+  "publish": null
+ }
+}
