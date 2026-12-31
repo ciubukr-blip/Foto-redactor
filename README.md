@@ -14,5 +14,8 @@ Ajustările se salvează lângă poză, în `NUME.EXT.nativ`. RAW-ul nu este mod
 1. Compilează LibRaw + `native/rawdec.cpp` cu MinGW (`-O3 -fopenmp -DLIBRAW_NODLL -static`, plus `-lws2_32 -lshell32`) în `bin/rawdec.exe`.
 2. `npm install`, apoi `npm run dist` (pe Linux e nevoie de Wine 32+64 bit).
 
+## Instalator prin GitHub
+Actions → „Instalator Windows” → Run workflow. GitHub construiește, instalează și pornește aplicația pe Windows; instalatorul apare la Artifacts.
+
 ## Teste
 `node test/colour.js poza.NEF` măsoară diferența față de culorile aparatului. `test/smoke.js` rulează scenariile `test/case-*.js` în aplicație (`NATIV_TEST`, `CASE`, `PHOTOS`, `SHOTS`).
