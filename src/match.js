@@ -48,7 +48,7 @@
       }
       const m = n * n, sd = Math.sqrt(Math.max(0, v / m - (g / m) ** 2)) / 255;
       const U = ((gx + .5) * cw * sx + rx) / w - .5, V = (((gy + .5) * cw * sy + ry) / h - .5) * h / w;
-      S.push({ c: [a / m, b / m, c / m], y: [r / m / 255, g / m / 255, l / m / 255], w: 1 / (1 + (sd / .03) ** 2), r2: (U * U + V * V) / (.25 + .25 * (h / w) ** 2) });
+      S.push({ u: U + .5, v: V * w / h + .5, c: [a / m, b / m, c / m], y: [r / m / 255, g / m / 255, l / m / 255], w: 1 / (1 + (sd / .03) ** 2), r2: (U * U + V * V) / (.25 + .25 * (h / w) ** 2) });
     }
     return S;
   }
@@ -79,6 +79,19 @@
     }
     const q = w / L; return { c: best.c, turn: best.k, jpg: J, at: { x: best.x * q, y: best.y * q, s: best.tw * q / J.w } };
   }
+  // Guided filter on log2 luminance of a small linear picture {w,h,d:RGBA}: base = a * log2(lum) + b, returned as RGBA floats (a, b, 0, 0)
+  const lum2 = (r, g, b) => Math.log2(Math.max(g * .6 + r * .3 + b * .1, 6e-5));
+  function areas({ w, h, d }) {
+    const n = w * h, I = new Float64Array(n), r = Math.max(3, Math.round(Math.max(w, h) / 22)), eps = .55; for (let i = 0; i < n; i++) I[i] = lum2(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
+    const box = q => { const S = new Float64Array((w + 1) * (h + 1)), o = new Float64Array(n); for (let y = 0; y < h; y++) for (let x = 0, a = 0; x < w; x++) { a += q[y * w + x]; S[(y + 1) * (w + 1) + x + 1] = S[y * (w + 1) + x + 1] + a; } for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1), y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1), W = w + 1; o[y * w + x] = (S[y1 * W + x1] - S[y0 * W + x1] - S[y1 * W + x0] + S[y0 * W + x0]) / (x1 - x0) / (y1 - y0); } return o; };
+    const m = box(I), v = box(I.map(x => x * x)), a = v.map((x, i) => { const k = Math.max(0, x - m[i] * m[i]); return k / (k + eps); }), b = a.map((x, i) => m[i] * (1 - x)), A = box(a), B = box(b), out = new Float32Array(n * 4); for (let i = 0; i < n; i++) { out[i * 4] = A[i]; out[i * 4 + 1] = B[i]; }
+    return out;
+  }
+  // Same formula as the "develop" shader: gain in stops for shadow / highlight protection. b: area level, d: detail, both relative to mid-tone
+  const smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+  function areaGain(b, d, hi, sh) { d = clamp(d, -2, 2); const up = Math.max(b - .9, 0), dn = Math.max(-b - .25, 0); return -hi * .42 * up * up / (up + .5) + hi * .55 * d * smooth(.6, 2.2, b) + sh * .62 * Math.min(dn * dn / (dn + .7), 3.6) + sh * .18 * d * (1 - smooth(-3, -.5, b)); }
+  // sensor level (log2) that a camera curve turns into a mid-tone
+  function midStop(c) { const n = c.length; let i = 0; while (i < n - 2 && c[i + 1] < .47) i++; return LO + (i + clamp((.47 - c[i]) / Math.max(1e-4, c[i + 1] - c[i]), 0, 1)) / (n - 1) * (HI - LO); }
   // A maker's general look (learned from sample photos, in linear sRGB), for photos whose own JPEG can't be used
   function fromLook(L, rgbCam) {
     const M = []; for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) M.push(L.M[i * 3] * rgbCam[k] + L.M[i * 3 + 1] * rgbCam[3 + k] + L.M[i * 3 + 2] * rgbCam[6 + k]);
@@ -134,6 +147,13 @@
       }
       for (const s of S) { const g = 1 + vg[0] * s.r2 + vg[1] * s.r2 * s.r2, v = apply3(M, s.c, g); let d = 0; for (let k = 0; k < 3; k++) d += Math.abs(evalCurve(curve, v[k]) - s.y[k]); s.rw = 1 / (1 + (d / .15) ** 2); }
     }
+    // The camera's colour correction must follow a colour when it is made darker or brighter later on: carry each
+    // measured correction over to the same colour at other exposures, as weak hints that real samples overrule.
+    const toL = v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, toE = v => v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055, lu = q => .2126 * q[0] + .7152 * q[1] + .0722 * q[2], real = S; S = S.slice();
+    for (let i = 0; i < real.length; i += 5) {
+      const s = real[i], g = 1 + vg[0] * s.r2 + vg[1] * s.r2 * s.r2, v = apply3(M, s.c, g), p = v.map(x => toL(evalCurve(curve, x))), t = s.y.map(toL), l = lu(p); if (l < .002 || Math.max(...s.y) > .985 || s.rw < .3) continue;
+      for (const k of [.125, .25, .5, .71, 1.41, 2, 4]) { const q = v.map(x => toL(evalCurve(curve, x * k))), r = lu(q) / l; S.push({ c: s.c.map(x => x * k), r2: s.r2, y: q.map((x, j) => toE(clamp(x + (t[j] - p[j]) * r, 0, 1))), w: s.w * .12, rw: s.rw }); }
+    }
     // residual LUT
     const n3 = N ** 3, idx = new Int32Array(S.length * 8), wt = new Float32Array(S.length * 8), ex = [];
     S.forEach((s, m) => {
@@ -174,6 +194,6 @@
     for (let q = 0; q < 8; q++) { const a = q & 1, b = q >> 1 & 1, d = q >> 2, w = (a ? f[0] : 1 - f[0]) * (b ? f[1] : 1 - f[1]) * (d ? f[2] : 1 - f[2]), p = (i[0] + a + OUT * (i[1] + b + OUT * (i[2] + d))) * 4; for (let k = 0; k < 3; k++) o[k] += w * P.lut[p + k]; }
     return o;
   }
-  const api = { locate, turn, fromLook, sampleGrid, fit, neutral, applyOne, halfTable: H, CURVE: { K, LO, HI }, LUT: OUT };
+  const api = { areas, areaGain, midStop, lum2, locate, turn, fromLook, sampleGrid, fit, neutral, applyOne, halfTable: H, CURVE: { K, LO, HI }, LUT: OUT };
   if (typeof module !== 'undefined') module.exports = api; else root.Match = api;
 })(this);

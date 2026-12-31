@@ -22,7 +22,7 @@ const FS = {
   down: `void main(){vec2 p=gl_FragCoord.xy*2.;vec2 e=vec2(textureSize(T,0));O=vec4(texture(T,p/e).rgb,1.);}`,
   copy: `void main(){O=texture(T,uv());}`,
   develop: `
-uniform vec3 wb; uniform float expo,vig,dist,caR,caB,hiP,shP; uniform mat3 M; uniform vec2 vg; uniform sampler2D C; uniform sampler3D L; uniform int raw;
+uniform vec3 wb; uniform float expo,vig,dist,caR,caB,hiP,shP,briP,mid; uniform sampler2D G; uniform mat3 M; uniform vec2 vg; uniform sampler2D C; uniform sampler3D L; uniform int raw;
 uniform int nSpot; uniform vec4 spot[48]; uniform vec2 spotO[48];
 vec3 at(vec2 u,float k){return textureLod(T,u,0.).rgb;}
 float curve(float v,int ch){float p=clamp((log2(max(v,1e-9))+13.)/16.*95.,0.,95.);int i=min(int(p),94);float f=p-float(i);return mix(texelFetch(C,ivec2(i,0),0).r,texelFetch(C,ivec2(i+1,0),0).r,f);}
@@ -36,8 +36,11 @@ void main(){vec2 u=imgUv();vec3 c=src(u);
  vec3 g=mix(wb,vec3(max(wb.r,max(wb.g,wb.b))),smoothstep(.7,1.,min(c.r,min(c.g,c.b)))); // blown highlights stay neutral
  c*=g*expo*(1.+vig*r2*r2);
  float l=max(c.g*.6+c.r*.3+c.b*.1,1e-6);
- if(hiP>0.){float t=.16;if(l>t){float x=l-t;c*=(t+x/(1.+hiP*1.6*x))/l;}}
- if(shP>0.)c*=1.+shP*1.8*exp(-l/.05);
+ if(hiP>0.||shP>0.){ // on sensor data: move whole areas up or down in stops, leaving the detail inside them alone
+  vec2 ab=texture(G,warp(u,1.)).rg;vec3 o=at(warp(u,1.),0.);float b=ab.x*log2(max(o.g*.6+o.r*.3+o.b*.1,6e-5))+ab.y+log2(expo)-mid; // stops above mid-tone
+  float d=clamp(log2(l)-mid-b,-2.,2.),up=max(b-.9,0.),dn=max(-b-.25,0.),wh=smoothstep(.6,2.2,b); // d: detail inside the area
+  c*=exp2(-hiP*.42*up*up/(up+.5)+hiP*.55*d*wh+shP*.62*min(dn*dn/(dn+.7),3.6)+shP*.18*d*smoothstep(-.5,-3.,b));}
+ if(briP!=0.){float e=log2(max(c.g*.6+c.r*.3+c.b*.1,1e-6))-mid;c*=exp2(briP*1.5*(1.-smoothstep(-.5,3.2,e)));} // mid-tones move, white stays
  if(raw==1){c=M*c*(1.+vg.x*r2+vg.y*r2*r2);vec3 e=vec3(curve(c.r,0),curve(c.g,1),curve(c.b,2));float n=float(textureSize(L,0).x);c=texture(L,(e*(n-1.)+.5)/n).rgb;}
  else c=min(toEnc(c),1.);
  O=vec4(c,1.);}`,
@@ -187,6 +190,9 @@ function pointGain(pts, refs) {
   return { lo, hi, gm };
 }
 
+// sensor level (log2) that the current camera curve turns into a mid-tone
+const midStop = im => { if (!im.P) return Math.log2(.18); return im.P.mid ??= Match.midStop(im.P.curve); };
+
 class Engine {
   constructor(canvas) {
     const gl = this.gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
@@ -244,8 +250,12 @@ class Engine {
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA16F, P.size, P.size, P.size, 0, gl.RGBA, gl.FLOAT, P.lut);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, k, v);
   }
+  areas(im) { // edge-aware map of light and dark areas, as a texture
+    if (im.area) return im.area; const { w, h } = im.small, out = Match.areas(im.small);
+    const gl = this.gl, t = { t: gl.createTexture() }; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.FLOAT, out); this.filt(gl.LINEAR); return im.area = t;
+  }
   data(a, ch) { const gl = this.gl, t = { t: gl.createTexture() }; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.t); gl.texImage2D(gl.TEXTURE_2D, 0, ch === 1 ? gl.R32F : gl.RGBA32F, a.length / ch, 1, 0, ch === 1 ? gl.RED : gl.RGBA, gl.FLOAT, a); this.filt(gl.NEAREST); return t; }
-  free(im) { if (!im) return; im.lv.forEach(t => this.kill(t)); this.kill(im.curve); this.kill(im.lut); im.lv = []; }
+  free(im) { if (!im) return; im.lv.forEach(t => this.kill(t)); this.kill(im.curve); this.kill(im.lut); this.kill(im.area); im.area = null; im.lv = []; }
 
   // ---- helpers used by enhancements ----
   curves(t, c) {
@@ -289,10 +299,9 @@ class Engine {
     const src = im.lv[cl(Math.floor(Math.log2(1 / s) + .01), 0, im.lv.length - 1)], cam = E.cam.on ? E.cam : newEdit().cam, q = E.qf.on ? E.qf : newEdit().qf, l = E.lens.on ? E.lens : newEdit().lens;
     const spots = E.steps.filter(t => t.on).flatMap(t => t.enh.filter(e => e.on && e.type === 'retouch').flatMap(e => e.p.spots)).slice(-48);
     let t = this.tex(W, H); const N = cam.look === 'camera' ? null : im.neutral;
-    this.draw('develop', { T: src, sz: [W, H], wb: wbGain(im, cam.wb), expo: 2 ** q.exp, vig: l.vig / 100, dist: l.dist / 400, caR: l.caR / 20000, caB: l.caB / 20000, hiP: q.hi / 25, shP: q.sh / 100, raw: im.raw ? 1 : 0, M: im.P ? im.P.M : [1, 0, 0, 0, 1, 0, 0, 0, 1], vg: im.P ? im.P.vg : [0, 0], C: im.curve || src, L: im.lut || this.nul3(), nSpot: spots.length, spot: spots.length ? spots.flatMap(p => [p.x, p.y, p.r, 1]) : undefined, spotO: spots.length ? spots.flatMap(p => [p.dx, p.dy]) : undefined }, t);
+    this.draw('develop', { T: src, sz: [W, H], wb: wbGain(im, cam.wb), expo: 2 ** q.exp, vig: l.vig / 100, dist: l.dist / 400, caR: l.caR / 20000, caB: l.caB / 20000, hiP: Math.min(1.3, q.hi / 100 + cam.adl / 250), shP: Math.min(1.3, q.sh / 100 + cam.adl / 160), briP: cam.bri / 100, mid: midStop(im), G: q.hi || q.sh || cam.adl ? this.areas(im) : src, raw: im.raw ? 1 : 0, M: im.P ? im.P.M : [1, 0, 0, 0, 1, 0, 0, 0, 1], vg: im.P ? im.P.vg : [0, 0], C: im.curve || src, L: im.lut || this.nul3(), nSpot: spots.length, spot: spots.length ? spots.flatMap(p => [p.x, p.y, p.r, 1]) : undefined, spotO: spots.length ? spots.flatMap(p => [p.dx, p.dy]) : undefined }, t);
     if (l.nrL || l.nrC) t = this.nr(t, l.nrL, l.nrC);
-    if (cam.adl) t = ENH.dlight.run(this, t, { sh: cam.adl, hi: cam.adl * .5, sat: 0 }, 'adl');
-    if (cam.con || cam.bri || cam.sat || cam.hue) t = this.pass('tone', t, { con: cam.con / 100, bri: cam.bri / 100, sat: cam.sat / 100, hue: rad(cam.hue) });
+    if (cam.con || cam.sat || cam.hue) t = this.pass('tone', t, { con: cam.con / 100, bri: 0, sat: cam.sat / 100, hue: rad(cam.hue) });
     if (cam.sharp) t = this.pass('usm', t, { B: this.blur(t, 1), amt: cam.sharp / 60, thr: .004 });
     if (q.con || q.sat) t = this.pass('tone', t, { con: q.con / 100, bri: 0, sat: q.sat / 100, hue: 0 });
     if (!plainCurve(q.curve)) t = this.curves(t, { rgb: q.curve });

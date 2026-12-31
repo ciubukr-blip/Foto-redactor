@@ -261,6 +261,8 @@ Finished|Gata
 errors|erori
 This RAW could not be decoded, so the camera's embedded JPEG is shown instead.|Acest RAW nu a putut fi decodat; se afișează JPEG-ul încorporat de aparat.
 The camera's own JPEG could not be used for this photo, so its colors are approximate.|JPEG-ul aparatului nu a putut fi folosit la această poză, deci culorile sunt aproximative.
+Taken over from Capture NX 2|Preluate din Capture NX 2
+Kept in the look, not adjustable|Păstrate în aspect, fără să poată fi modificate
 Approximate camera colors|Culorile aparatului, aproximativ
 Maximum|Maximă
 Very high|Foarte mare
