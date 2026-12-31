@@ -87,11 +87,6 @@
     const m = box(I), v = box(I.map(x => x * x)), a = v.map((x, i) => { const k = Math.max(0, x - m[i] * m[i]); return k / (k + eps); }), b = a.map((x, i) => m[i] * (1 - x)), A = box(a), B = box(b), out = new Float32Array(n * 4); for (let i = 0; i < n; i++) { out[i * 4] = A[i]; out[i * 4 + 1] = B[i]; }
     return out;
   }
-  // Same formula as the "develop" shader: gain in stops for shadow / highlight protection. b: area level, d: detail, both relative to mid-tone
-  const smooth = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-  function areaGain(b, d, hi, sh) { d = clamp(d, -2, 2); const up = Math.max(b - .9, 0), dn = Math.max(-b - .25, 0); return -hi * .42 * up * up / (up + .5) + hi * .55 * d * smooth(.6, 2.2, b) + sh * .62 * Math.min(dn * dn / (dn + .7), 3.6) + sh * .18 * d * (1 - smooth(-3, -.5, b)); }
-  // Highlight protection as Capture NX 2 doses it: very little at low values, full strength at 100
-  const hiAmount = v => clamp(v, 0, 1) ** 1.6;
   // sensor level (log2) that a camera curve turns into a mid-tone
   function midStop(c) { const n = c.length; let i = 0; while (i < n - 2 && c[i + 1] < .47) i++; return LO + (i + clamp((.47 - c[i]) / Math.max(1e-4, c[i + 1] - c[i]), 0, 1)) / (n - 1) * (HI - LO); }
   // A maker's general look (learned from sample photos, in linear sRGB), for photos whose own JPEG can't be used
@@ -196,6 +191,6 @@
     for (let q = 0; q < 8; q++) { const a = q & 1, b = q >> 1 & 1, d = q >> 2, w = (a ? f[0] : 1 - f[0]) * (b ? f[1] : 1 - f[1]) * (d ? f[2] : 1 - f[2]), p = (i[0] + a + OUT * (i[1] + b + OUT * (i[2] + d))) * 4; for (let k = 0; k < 3; k++) o[k] += w * P.lut[p + k]; }
     return o;
   }
-  const api = { hiAmount, areas, areaGain, midStop, lum2, locate, turn, fromLook, sampleGrid, fit, neutral, applyOne, halfTable: H, CURVE: { K, LO, HI }, LUT: OUT };
+  const api = { areas, midStop, locate, turn, fromLook, sampleGrid, fit, neutral, applyOne, halfTable: H, CURVE: { K, LO, HI }, LUT: OUT };
   if (typeof module !== 'undefined') module.exports = api; else root.Match = api;
 })(this);

@@ -45,6 +45,11 @@ void main(){vec2 u=imgUv();vec3 c=src(u);
  else c=min(toEnc(c),1.);
  O=vec4(c,1.);}`,
   tone: `uniform float con,bri,sat,hue;void main(){vec3 c=texture(T,uv()).rgb;if(bri!=0.)c=pow(max(c,0.),vec3(exp2(-bri)));if(con!=0.)c=contrast(c,con);if(hue!=0.)c=hueRot(c,hue);if(sat!=0.)c=satu(c,1.+sat);O=vec4(clamp(c,0.,1.),1.);}`,
+  gaussM: `uniform vec2 dir;uniform float sig;void main(){vec2 p=1./sz;vec3 a=vec3(0.);float w=0.;int n=int(min(ceil(sig*3.),60.));for(int i=-n;i<=n;i++){float x=float(i);float g=exp(-x*x/(2.*sig*sig));vec2 u=uv()+dir*x*p;a+=g*texture(T,1.-abs(1.-mod(u,2.))).rgb;w+=g;}O=vec4(a/w,1.);}`, // mirrored at the borders
+  zone: `void main(){vec3 c=clamp(texture(T,uv()).rgb,0.,1.);O=vec4(vec3(max(c.r,max(c.g,c.b))),1.);}`,
+  quick: `uniform sampler2D B,Q;uniform vec3 ws,wh;uniform float satK,dk,qcon;vec3 q(float y,float b,float o){return texture(Q,vec2((clamp(b,0.,1.)*16.+.5)/17.,(clamp(y,0.,1.)*32.+.5+o)/66.)).rgb;}
+float dark(float y){return y<.2?mix(.19,.15,y/.2):y<.3?mix(.15,.095,(y-.2)/.1):y<.4?mix(.095,.05,(y-.3)/.1):y<.5?mix(.05,.02,(y-.4)/.1):y<.6?mix(.02,0.,(y-.5)/.1):0.;}
+void main(){vec3 c=clamp(texture(T,uv()).rgb,0.,1.);float y=dot(c,vec3(.299,.587,.114)),b=ws+wh==vec3(0.)?0.:texture(B,outPx()/full).r,z=y;z+=dot(q(z,b,0.),ws);z+=dot(q(z,b,33.),wh);float r=min(3.,(z+.004)/(y+.004)),k=(1.+(satK-1.)*(satK>1.?1.-smoothstep(.62,1.,y):1.))*pow(max(r,0.),r>1.?.4:1.)*(1.-dark(y)*dk);c=clamp(z+(c-y)*k,0.,1.);if(qcon>0.)c=max(.1*c,min(1.-.1*(1.-c),.5+(c-.5)*exp2(qcon)));O=vec4(c,1.);}`,
   curves: `uniform sampler2D C;float g(float v,int k){float p=clamp(v,0.,1.)*1023.;int i=min(int(p),1022);return mix(texelFetch(C,ivec2(i,0),0)[k],texelFetch(C,ivec2(i+1,0),0)[k],p-float(i));}
  void main(){vec3 c=texture(T,uv()).rgb;c=vec3(g(c.r,0),g(c.g,1),g(c.b,2));float l=lum(c),m=g(l,3);if(abs(m-l)>1e-4)c=l>1e-4?mix(c*m/l,c+m-l,smoothstep(.4,1.,m)):vec3(m);O=vec4(clamp(c,0.,1.),1.);}`,
   dlight: `uniform sampler2D B;uniform float sh,hi,sat;void main(){vec3 c=texture(T,uv()).rgb;float l=texture(B,outPx()/full).r;
@@ -148,10 +153,13 @@ function estimateWb(camXyz, mul) { // colour temperature the camera used
   for (let m = 60; m < 500; m += 1) { const T = 1e6 / m, q = whiteMul(camXyz, T, 0), e = Math.abs(Math.log2(r / b) - Math.log2(q[0] / q[2])); if (e < best[2]) best = [T, 50 * (Math.log2(r / q[0]) + Math.log2(b / q[2])), e]; }
   return { t: Math.round(best[0]), tint: Math.round(best[1]) };
 }
+// Capture NX 2 names the same light of a D700 a little differently: measured pairs in mired (NX 2, colour model here)
+const NXK = [[166.7, 176], [210.9, 220], [285.7, 289]], bend = (v, a, b) => { const i = v < NXK[1][a] ? 0 : 1, p = NXK[i], q = NXK[i + 1]; return v <= NXK[0][a] ? v + NXK[0][b] - NXK[0][a] : v >= NXK[2][a] ? v + NXK[2][b] - NXK[2][a] : p[b] + (v - p[a]) / (q[a] - p[a]) * (q[b] - p[b]); };
+const nxToModel = T => 1e6 / bend(1e6 / T, 0, 1), modelToNx = T => 1e6 / bend(1e6 / T, 1, 0), shownWb = im => { const w = im.wbR || im.wb0; return im.d700 ? { t: Math.round(modelToNx(w.t)), tint: w.tint } : w; };
 const wbGain = (im, wb) => {
-  if (wb.mode === 'recorded') return [1, 1, 1]; if (wb.mode === 'gray') return wb.gain || [1, 1, 1];
+  if (wb.mode === 'recorded') { if (!im.wbR) return [1, 1, 1]; wb = im.wbR; } // the file was decoded with a white balance set in Capture NX 2 if (wb.mode === 'gray') return wb.gain || [1, 1, 1];
   if (wb.mode === 'auto') { const s = im.small; let a = [0, 0, 0], n = 0; for (let i = 0; i < s.w * s.h; i++) { const c = [s.d[i * 4], s.d[i * 4 + 1], s.d[i * 4 + 2]], M = Math.max(...c); if (M > .9 || M < .01) continue; for (let k = 0; k < 3; k++) a[k] += c[k]; n++; } return n ? [cl(a[1] / a[0], .4, 2.5), 1, cl(a[1] / a[2], .4, 2.5)] : [1, 1, 1]; }
-  const p = whiteMul(im.camXyz, wb.t, wb.tint), q = whiteMul(im.camXyz, im.wb0.t, im.wb0.tint); return [p[0] / q[0], 1, p[2] / q[2]];
+  const p = whiteMul(im.camXyz, wb.k === 2 && im.d700 ? nxToModel(wb.t) : wb.t, wb.tint), q = whiteMul(im.camXyz, im.wb0.t, im.wb0.tint); return [p[0] / q[0], 1, p[2] / q[2]];
 };
 
 // ---------- enhancements: [key, label, min, max, step, default] ----------
@@ -270,6 +278,10 @@ class Engine {
   }
   nr(t, l, c) { const s = this.reg.s; for (let st = 1; st <= 8; st *= 2) { const p = st * s; if (p < .6 || (!l && !c)) continue; t = this.pass('nr', t, { stp: p, sl: l / 100 * .12 / Math.sqrt(st), sc: c / 100 * .22 }); } return t; }
   blurMap(id, t) { if (!this.proxy) return this.aux.get(id + 'map') || t; let m = this.tex(160, Math.max(8, Math.round(160 * t.h / t.w))); this.draw('lumOnly', { T: this.blur(t, 6 / this.reg.s), sz: [m.w, m.h] }, m); for (const d of [[1, 0], [0, 1]]) m = this.pass('gauss', m, { dir: d, sig: 7 }); this.aux.set(id + 'map', this.keep(m)); return m; }
+  zoneMap(t) { // brightness of the surroundings for Quick Fix, always taken from the whole picture
+    if (!this.proxy) return this.aux.get('quickmap') || t; const k = 160 / Math.max(t.w, t.h); let m = this.tex(Math.max(8, Math.round(t.w * k)), Math.max(8, Math.round(t.h * k))); this.draw('copy', { T: this.blur(this.pass('zone', t, {}), .5 / k / this.reg.s), sz: [m.w, m.h] }, m);
+    const sig = QuickFix.RADIUS * Math.max(this.im.w, this.im.h) / Math.max(...this.reg.full) * 160; for (const d of [[1, 0], [0, 1]]) for (let i = 0, n = Math.ceil((sig / 19) ** 2); i < n; i++) m = this.pass('gaussM', m, { dir: d, sig: sig / Math.sqrt(n) }); this.aux.set('quickmap', this.keep(m)); return m;
+  }
   stat(id, t) { if (this.proxy) { const d = this.read(t, new Float32Array(t.w * t.h * 4)), h = [0, 1, 2].map(() => new Uint32Array(256)), n = t.w * t.h; for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) h[k][cl(d[i * 4 + k] * 255 | 0, 0, 255)]++; const q = (a, f) => { let c = 0, i = 0; while (i < 255 && (c += a[i]) < n * f) i++; return i / 255; }; this.aux.set(id + 'st', { lo: h.map(a => q(a, .003)), hi: h.map(a => q(a, .997)) }); } return this.aux.get(id + 'st'); }
   refs(id, t, pts) { // colour under each control point, from the step's own input
     if (this.proxy) { const gl = this.gl, d = new Float32Array(4 * 9); gl.bindFramebuffer(gl.FRAMEBUFFER, t.f); this.aux.set(id + 'ref', pts.map(q => { const o = uvToOut(this.im, this.edit.geo, q.x, q.y), X = cl(Math.round(o[0] * this.reg.s) - 1, 0, t.w - 3), Y = cl(Math.round(o[1] * this.reg.s) - 1, 0, t.h - 3); gl.readPixels(X, Y, 3, 3, gl.RGBA, gl.FLOAT, d); return [0, 1, 2].map(k => { let v = 0; for (let i = 0; i < 9; i++) v += d[i * 4 + k]; return v / 9; }); })); }
@@ -299,11 +311,13 @@ class Engine {
     const src = im.lv[cl(Math.floor(Math.log2(1 / s) + .01), 0, im.lv.length - 1)], cam = E.cam.on ? E.cam : newEdit().cam, q = E.qf.on ? E.qf : newEdit().qf, l = E.lens.on ? E.lens : newEdit().lens;
     const spots = E.steps.filter(t => t.on).flatMap(t => t.enh.filter(e => e.on && e.type === 'retouch').flatMap(e => e.p.spots)).slice(-48);
     let t = this.tex(W, H); const N = cam.look === 'camera' ? null : im.neutral;
-    this.draw('develop', { T: src, sz: [W, H], wb: wbGain(im, cam.wb), expo: 2 ** q.exp, vig: l.vig / 100, dist: l.dist / 400, caR: l.caR / 20000, caB: l.caB / 20000, hiP: Math.min(1.3, Match.hiAmount(q.hi / 100) + cam.adl / 250), shP: Math.min(1.3, q.sh / 100 + cam.adl / 160), briP: cam.bri / 100, mid: midStop(im), G: q.hi || q.sh || cam.adl ? this.areas(im) : src, raw: im.raw ? 1 : 0, M: im.P ? im.P.M : [1, 0, 0, 0, 1, 0, 0, 0, 1], vg: im.P ? im.P.vg : [0, 0], C: im.curve || src, L: im.lut || this.nul3(), nSpot: spots.length, spot: spots.length ? spots.flatMap(p => [p.x, p.y, p.r, 1]) : undefined, spotO: spots.length ? spots.flatMap(p => [p.dx, p.dy]) : undefined }, t);
+    this.draw('develop', { T: src, sz: [W, H], wb: wbGain(im, cam.wb), expo: 2 ** q.exp, vig: l.vig / 100, dist: l.dist / 400, caR: l.caR / 20000, caB: l.caB / 20000, hiP: cam.adl / 250, shP: cam.adl / 160, briP: cam.bri / 100, mid: midStop(im), G: cam.adl ? this.areas(im) : src, raw: im.raw ? 1 : 0, M: im.P ? im.P.M : [1, 0, 0, 0, 1, 0, 0, 0, 1], vg: im.P ? im.P.vg : [0, 0], C: im.curve || src, L: im.lut || this.nul3(), nSpot: spots.length, spot: spots.length ? spots.flatMap(p => [p.x, p.y, p.r, 1]) : undefined, spotO: spots.length ? spots.flatMap(p => [p.dx, p.dy]) : undefined }, t);
     if (l.nrL || l.nrC) t = this.nr(t, l.nrL, l.nrC);
     if (cam.con || cam.sat || cam.hue) t = this.pass('tone', t, { con: cam.con / 100, bri: 0, sat: cam.sat / 100, hue: rad(cam.hue) });
     if (cam.sharp) t = this.pass('usm', t, { B: this.blur(t, 1), amt: cam.sharp / 60, thr: .004 });
-    if (q.con || q.sat) t = this.pass('tone', t, { con: q.con / 100, bri: 0, sat: q.sat / 100, hue: 0 });
+    if (q.hi || q.sh || q.sat || q.con > 0) { const z = q.hi || q.sh, wt = QuickFix.weights(q.sh / 100, q.hi / 100); if (!this.qt) { const x = QuickFix.texture(), gl = this.gl; this.qt = { t: gl.createTexture() }; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.qt.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, x.w, x.h, 0, gl.RGBA, gl.FLOAT, x.d); this.filt(gl.LINEAR); }
+      t = this.pass('quick', t, { B: z ? this.zoneMap(t) : t, Q: this.qt, ws: wt.slice(0, 3), wh: wt.slice(3, 6), dk: wt[6], qcon: Math.max(0, q.con / 100), satK: QuickFix.satK(q.sat / 100) }); }
+    if (q.con < 0) t = this.pass('tone', t, { con: q.con / 100, bri: 0, sat: 0, hue: 0 });
     if (!plainCurve(q.curve)) t = this.curves(t, { rgb: q.curve });
     this.shown = null;
     for (const st of E.steps) {
