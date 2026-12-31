@@ -104,7 +104,7 @@
       for (let k = 0; k < 3; k++) { const v = (M[k * 3] * s.c[0] + M[k * 3 + 1] * s.c[1] + M[k * 3 + 2] * s.c[2]) * g; if (v <= 0) continue;
         const p = pos(v), i = Math.min(p | 0, K - 2), f = p - i, w = s.w * s.rw * (k === 1 ? 2 : 1);
         A[i] += w * (1 - f) ** 2; A[i + 1] += w * f * f; B[i] += w * f * (1 - f); b[i] += w * (1 - f) * s.y[k]; b[i + 1] += w * f * s.y[k]; } }
-    const lam = S.length * .02;
+    const lam = S.length * .4;
     const x = new Float64Array(K).map((_, i) => { const v = 2 ** (LO + i / (K - 1) * (HI - LO)); return Math.min(1, v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055); });
     const prior = x.slice(), mu = 1e-3; for (let i = 0; i < K; i++) { b[i] += mu * prior[i]; }
     cg((x, o) => {

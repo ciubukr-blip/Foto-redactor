@@ -1,6 +1,6 @@
 {
  "name": "nativ",
- "version": "1.0.3",
+ "version": "1.0.4",
  "description": "Local RAW photo editor",
  "main": "main.js",
  "scripts": {

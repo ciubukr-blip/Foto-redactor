@@ -263,6 +263,17 @@ This RAW could not be decoded, so the camera's embedded JPEG is shown instead.|A
 The camera's own JPEG could not be used for this photo, so its colors are approximate.|JPEG-ul aparatului nu a putut fi folosit la această poză, deci culorile sunt aproximative.
 Taken over from Capture NX 2|Preluate din Capture NX 2
 Kept in the look, not adjustable|Păstrate în aspect, fără să poată fi modificate
+Settings copied from|Setări copiate de la
+Select other photos, right-click, Apply settings.|Selectează alte poze, clic dreapta, „Aplică setările”.
+Edit this photo|Editează poza
+Compare|Compară
+Compare selected photos|Compară pozele selectate
+Compare (select 2 to 5 photos)|Compară (selectează 2–5 poze)
+Copy settings|Copiază setările
+Apply settings|Aplică setările
+Show in folder|Arată în folder
+Wheel: zoom all. Drag: move all.|Rotița: mărește toate. Trage: mută toate.
+Remove from comparison|Scoate din comparație
 Approximate camera colors|Culorile aparatului, aproximativ
 Maximum|Maximă
 Very high|Foarte mare
