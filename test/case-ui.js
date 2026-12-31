@@ -10,7 +10,7 @@ module.exports = async ({ js, log, shot, wait, P, win }) => {
   await js(`await openFolder(${JSON.stringify(P)})`); await wait(3000);
   const t = await js(`return [...document.querySelectorAll('.th')].map(e => { const i = e.querySelector('.im'), b = i.getBoundingClientRect(), r = e.getBoundingClientRect(); return b.bottom <= r.bottom && b.height > 60; })`);
   ok('thumbnails whole', t.length >= 20 && t.every(Boolean), t.length);
-  const n = () => js('return S.sel.size'); await click('.th:nth-child(2)'); await key('Down', ['shift']); await key('Right', ['shift']); ok('shift+arrows', await n() === 4, await n()); await key('Left', ['shift']); ok('shrinks back', await n() === 3, await n());
+  const n = () => js('return S.sel.size'); await click('.th:nth-child(2)'); await key('Down', ['shift']); await key('Right', ['shift']); const cols = await js(`return getComputedStyle(document.querySelector('#grid')).gridTemplateColumns.split(' ').length`); ok('shift+arrows', await n() === cols + 2, `${await n()} of ${cols} columns`); await key('Left', ['shift']); ok('shrinks back', await n() === cols + 1, await n());
   await key('Right'); ok('arrow alone', await n() === 1); await click('.th:nth-child(1)'); await click('.th:nth-child(6)', ['shift']); ok('shift+click', await n() === 6); await key('A', ['control']); ok('ctrl+A', await n() === t.length);
   await click('.th:nth-child(1)'); await key('Right', ['shift']); await shot('ui-list'); const dir = path.join(P, 'out'); fs.mkdirSync(dir, { recursive: true }); fs.readdirSync(dir).forEach(f => fs.unlinkSync(path.join(dir, f)));
   await js(`S.set.batchDir = ${JSON.stringify(dir)}; S.set.out = { fmt: 'jpg', q: 78, max: 1200 }`); await click('#savesel'); await js(`document.querySelector('#dlg').open || 0`);
