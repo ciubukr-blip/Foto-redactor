@@ -260,7 +260,17 @@ Add a step first|Adaugă întâi un pas (Ajustări sau Filtre)
 Finished|Gata
 errors|erori
 This RAW could not be decoded, so the camera's embedded JPEG is shown instead.|Acest RAW nu a putut fi decodat; se afișează JPEG-ul încorporat de aparat.
-Preview has no usable camera JPEG: neutral colors are used.|Fișierul nu are un JPEG de aparat utilizabil: se folosesc culori neutre.
+The camera's own JPEG could not be used for this photo, so its colors are approximate.|JPEG-ul aparatului nu a putut fi folosit la această poză, deci culorile sunt aproximative.
+Approximate camera colors|Culorile aparatului, aproximativ
+Maximum|Maximă
+Very high|Foarte mare
+High|Mare
+Medium|Medie
+Small file|Fișier mic
+Choose where...|Alege unde...
+Save as JPEG...|Salvează JPEG...
+Select photos in the list or open one first|Selectează poze din listă sau deschide una
+Edits saved with the photo. For a JPEG use Save As.|Ajustările au fost salvate lângă poză. Pentru JPEG folosește „Salvează ca”.
 Camera colors matched|Culorile aparatului sunt reproduse
 Dust / spots: click or paint over the defect|Clic sau pictează peste defect
 Watch|Urmărire

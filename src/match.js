@@ -23,17 +23,18 @@
     return x;
   }
 
-  function sampleGrid(raw, w, h, jpg, jw, jh, cells = 320) {
+  function sampleGrid(raw, w, h, jpg, jw, jh, cells = 320, at = null) { // at: {x,y,s} = where the JPEG lies in the RAW, when known
     // Camera previews can carry thin black bars; trim them
     let y0 = 0, y1 = jh, x0 = 0, x1 = jw;
     const dark = (x, y) => { const i = (y * jw + x) * 4; return Math.max(jpg[i], jpg[i + 1], jpg[i + 2]) < 10; };
     const rowDark = y => { for (let x = 0; x < jw; x += 7) if (!dark(x, y)) return false; return true; };
     const colDark = x => { for (let y = 0; y < jh; y += 7) if (!dark(x, y)) return false; return true; };
-    const lim = 0.14; while (y0 < jh * lim && rowDark(y0)) y0++; while (y1 > jh * (1 - lim) && rowDark(y1 - 1)) y1--;
+    const lim = at ? 0 : 0.14; while (y0 < jh * lim && rowDark(y0)) y0++; while (y1 > jh * (1 - lim) && rowDark(y1 - 1)) y1--;
     while (x0 < jw * lim && colDark(x0)) x0++; while (x1 > jw * (1 - lim) && colDark(x1 - 1)) x1--;
-    if (y0 >= jh * lim - 1 || x0 >= jw * lim - 1) { y0 = x0 = 0; y1 = jh; x1 = jw; }
+    if (at || y0 >= jh * lim - 1 || x0 >= jw * lim - 1) { y0 = x0 = 0; y1 = jh; x1 = jw; }
     let rx = 0, ry = 0, sx = w / (x1 - x0), sy = h / (y1 - y0);
-    if (Math.abs(sx - 1) < .02 && Math.abs(sy - 1) < .02) { rx = (w - jw) / 2 + x0; ry = (h - jh) / 2 + y0; sx = sy = 1; }
+    if (at) { rx = at.x; ry = at.y; sx = sy = at.s; }
+    else if (Math.abs(sx - 1) < .02 && Math.abs(sy - 1) < .02) { rx = (w - jw) / 2 + x0; ry = (h - jh) / 2 + y0; sx = sy = 1; }
     else { const s = Math.min(sx, sy); rx = (w - (x1 - x0) * s) / 2; ry = (h - (y1 - y0) * s) / 2; sx = sy = s; }
     const cw = (x1 - x0) / cells, ny = Math.floor((y1 - y0) / cw), S = [], n = 6;
     for (let gy = 1; gy < ny - 1; gy++) for (let gx = 1; gx < cells - 1; gx++) {
@@ -46,10 +47,42 @@
         r += jpg[p]; g += jpg[p + 1]; l += jpg[p + 2]; v += jpg[p + 1] * jpg[p + 1]; mx = Math.max(mx, R, G, B);
       }
       const m = n * n, sd = Math.sqrt(Math.max(0, v / m - (g / m) ** 2)) / 255;
-      const U = (gx + .5) / cells - .5, V = ((gy + .5) / ny - .5) * ny / cells;
-      S.push({ c: [a / m, b / m, c / m], y: [r / m / 255, g / m / 255, l / m / 255], w: 1 / (1 + (sd / .03) ** 2), r2: (U * U + V * V) / (.25 + .25 * (ny / cells) ** 2) });
+      const U = ((gx + .5) * cw * sx + rx) / w - .5, V = (((gy + .5) * cw * sy + ry) / h - .5) * h / w;
+      S.push({ c: [a / m, b / m, c / m], y: [r / m / 255, g / m / 255, l / m / 255], w: 1 / (1 + (sd / .03) ** 2), r2: (U * U + V * V) / (.25 + .25 * (h / w) ** 2) });
     }
     return S;
+  }
+
+  // Turn a picture by k quarter turns clockwise
+  function turn(d, w, h, k) {
+    k &= 3; if (!k) return { d, w, h }; const s = new Uint32Array(d.buffer, d.byteOffset, w * h), W = k % 2 ? h : w, Hh = k % 2 ? w : h, o = new Uint32Array(W * Hh);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) o[k === 1 ? x * W + (h - 1 - y) : k === 2 ? (h - 1 - y) * W + (w - 1 - x) : (w - 1 - x) * W + y] = s[y * w + x];
+    return { d: new Uint8ClampedArray(o.buffer), w: W, h: Hh };
+  }
+  // Where does an edited JPEG (cropped and/or turned by other software) lie in the RAW? Correlates brightness, coarse to fine.
+  function locate(raw, w, h, jpg, jw, jh) {
+    const grey = (n, sw, sh, W, f) => { const k = sw / W, Hh = Math.max(1, Math.round(sh / k)), o = new Float32Array(W * Hh); for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) { let v = 0; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) v += f(Math.min(sw - 1, (x + (i + .5) / n) * k | 0), Math.min(sh - 1, (y + (j + .5) / n) * k | 0)); o[y * W + x] = v / n / n; } return { d: o, w: W, h: Hh }; };
+    const R = W => grey(4, w, h, W, (x, y) => Math.max(0, H[raw[(y * w + x) * 3 + 1]]) ** .4);
+    const ncc = (A, B, ox, oy, st) => { let n = 0, a = 0, b = 0, aa = 0, bb = 0, ab = 0; for (let y = 0; y < B.h; y += st) for (let x = 0, i = (y + oy) * A.w + ox, j = y * B.w; x < B.w; x += st) { const p = A.d[i + x], q = B.d[j + x]; n++; a += p; b += q; aa += p * p; bb += q * q; ab += p * q; } const v = (aa - a * a / n) * (bb - b * b / n); return v > 1e-9 ? (ab - a * b / n) / Math.sqrt(v) : 0; };
+    let best = { c: 0 }; const L0 = 96, L1 = 384, L2 = 1536, A0 = R(L0), turned = [];
+    for (let k = 0; k < 4; k++) {
+      const J = turned[k] = turn(jpg, jw, jh, k), g = W => grey(4, J.w, J.h, W, (x, y) => J.d[(y * J.w + x) * 4 + 1] / 255);
+      for (let tw = 18; tw <= L0; tw += tw > 48 ? 2 : 1) { const B = g(tw); if (B.h > A0.h + 1 || B.h < 12) continue; B.h = Math.min(B.h, A0.h);
+        for (let y = 0; y <= A0.h - B.h; y++) for (let x = 0; x <= L0 - tw; x++) { const c = ncc(A0, B, x, y, tw > 40 ? 2 : 1); if (c > best.c) best = { c, k, tw, x, y }; } }
+    }
+    if (best.c < .6) return null; const J = turned[best.k]; let L = L0;
+    for (const [N2, dw, dp, st] of [[L1, 8, 6, 3], [L2, 6, 5, 9]]) {
+      const f = N2 / L, A = R(N2), b0 = { tw: Math.round(best.tw * f), x: Math.round(best.x * f), y: Math.round(best.y * f) }; let b2 = { c: -1 };
+      for (let tw = b0.tw - dw; tw <= Math.min(N2, b0.tw + dw); tw += N2 === L1 ? 1 : 2) { if (tw < 40) continue; const B = grey(2, J.w, J.h, tw, (x, y) => J.d[(y * J.w + x) * 4 + 1] / 255); if (B.h > A.h) { if (B.h > A.h + 6) continue; B.h = A.h; }
+        for (let y = Math.max(0, b0.y - dp); y <= Math.min(A.h - B.h, b0.y + dp); y++) for (let x = Math.max(0, b0.x - dp); x <= Math.min(N2 - tw, b0.x + dp); x++) { const c = ncc(A, B, x, y, st); if (c > b2.c) b2 = { c, tw, x, y }; } }
+      if (b2.c < 0) return null; best = { ...b2, k: best.k }; L = N2;
+    }
+    const q = w / L; return { c: best.c, turn: best.k, jpg: J, at: { x: best.x * q, y: best.y * q, s: best.tw * q / J.w } };
+  }
+  // A maker's general look (learned from sample photos, in linear sRGB), for photos whose own JPEG can't be used
+  function fromLook(L, rgbCam) {
+    const M = []; for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) M.push(L.M[i * 3] * rgbCam[k] + L.M[i * 3 + 1] * rgbCam[3 + k] + L.M[i * 3 + 2] * rgbCam[6 + k]);
+    return finish(M, L.curve, [0, 0], [0, 1, 2].map(k => L.res[k].map(v => v / 1000)));
   }
 
   function fitCurve(S, M, vg) {
@@ -129,7 +162,7 @@
     const at = (r, x, y, z) => { const X = Math.min(x | 0, N - 2), Y = Math.min(y | 0, N - 2), Z = Math.min(z | 0, N - 2), a = x - X, b = y - Y, c = z - Z; let v = 0; for (let k = 0; k < 8; k++) { const i = k & 1, j = k >> 1 & 1, l = k >> 2; v += r[X + i + N * (Y + j + N * (Z + l))] * (i ? a : 1 - a) * (j ? b : 1 - b) * (l ? c : 1 - c); } return v; };
     let o = 0; for (let z = 0; z < OUT; z++) for (let y = 0; y < OUT; y++) for (let x = 0; x < OUT; x++) {
       const p = [x, y, z].map(v => v / (OUT - 1)); for (let k = 0; k < 3; k++) lut[o++] = clamp(p[k] + (res ? at(res[k], x * sc, y * sc, z * sc) : 0), 0, 1); lut[o++] = 1; }
-    return { M: Array.from(M), curve: Float32Array.from(curve), vg, lut, size: OUT };
+    return { M: Array.from(M), curve: Float32Array.from(curve), vg, lut, size: OUT, res };
   }
   // Used when a photo has no usable preview, or for the "neutral" look
   function neutral(rgbCam, linear) {
@@ -141,6 +174,6 @@
     for (let q = 0; q < 8; q++) { const a = q & 1, b = q >> 1 & 1, d = q >> 2, w = (a ? f[0] : 1 - f[0]) * (b ? f[1] : 1 - f[1]) * (d ? f[2] : 1 - f[2]), p = (i[0] + a + OUT * (i[1] + b + OUT * (i[2] + d))) * 4; for (let k = 0; k < 3; k++) o[k] += w * P.lut[p + k]; }
     return o;
   }
-  const api = { sampleGrid, fit, neutral, applyOne, halfTable: H, CURVE: { K, LO, HI }, LUT: OUT };
+  const api = { locate, turn, fromLook, sampleGrid, fit, neutral, applyOne, halfTable: H, CURVE: { K, LO, HI }, LUT: OUT };
   if (typeof module !== 'undefined') module.exports = api; else root.Match = api;
 })(this);

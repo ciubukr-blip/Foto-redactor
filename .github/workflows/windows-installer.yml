@@ -26,16 +26,23 @@ jobs:
         run: |
           mkdir work/photos, work/shots | Out-Null
           curl.exe -fsSL --retry 3 -o work/photos/NikonD4.NEF https://raw.githubusercontent.com/letmaik/rawpy/728a5aaee1e01a6e65cbc14885fc0e9d4fc47986/test/iss042e297200.NEF
-      - name: Open, edit and export the photo
-        timeout-minutes: 5
+      - name: Colours, export, mouse and keyboard
+        timeout-minutes: 12
         run: |
-          $env:NATIV_TEST = 'test/smoke.js'; $env:CASE = 'test/case-windows.js'
-          $env:PHOTOS = "$PWD/work/photos"; $env:SHOTS = "$PWD/work/shots"
-          $env:NATIV_DATA = "$PWD/work/data"; $env:LOGFILE = "$PWD/work/shots/test.log"
-          $p = Start-Process node_modules/electron/dist/electron.exe -ArgumentList '.', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist' -PassThru
-          if (-not $p.WaitForExit(200000)) { $p.Kill(); Write-Host 'timeout' }
-          $log = Get-Content $env:LOGFILE -Raw; Write-Host $log
-          if ($log -match 'FAIL' -or $log -notmatch 'ALL OK') { exit 1 }
+          1..24 | ForEach-Object { mkdir work/many -Force | Out-Null; Copy-Item work/photos/NikonD4.NEF "work/many/p$_.NEF" }
+          $bad = 0
+          # d3d11-warp is the Direct3D 11 path that real graphics cards use, run in software
+          foreach ($t in @(@('case-windows', 'swiftshader', 'photos'), @('case-windows', 'd3d11-warp', 'photos'), @('case-ui', 'd3d11-warp', 'many'))) {
+            $name = "$($t[0])-$($t[1])"; mkdir "work/shots/$name" | Out-Null
+            $env:NATIV_TEST = 'test/smoke.js'; $env:CASE = "test/$($t[0]).js"
+            $env:PHOTOS = "$PWD/work/$($t[2])"; $env:SHOTS = "$PWD/work/shots/$name"
+            $env:NATIV_DATA = "$PWD/work/data-$name"; $env:LOGFILE = "$PWD/work/shots/$name/test.log"
+            $p = Start-Process node_modules/electron/dist/electron.exe -ArgumentList '.', "--use-angle=$($t[1])", '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist' -PassThru
+            if (-not $p.WaitForExit(200000)) { $p.Kill(); Write-Host 'timeout'; $bad++ }
+            $log = Get-Content $env:LOGFILE -Raw; Write-Host "== $name"; Write-Host $log
+            if ($log -match 'FAIL' -or $log -notmatch 'ALL OK') { $bad++ }
+          }
+          if ($bad) { exit 1 }
       - name: Install, start and uninstall
         timeout-minutes: 5
         run: |

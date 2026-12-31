@@ -1,0 +1,24 @@
+// Real mouse and keyboard input: thumbnails, selection, wheel on sliders, save dialog, saving several photos.
+// PHOTOS must hold at least 20 photos.
+const fs = require('fs'), path = require('path');
+module.exports = async ({ js, log, shot, wait, P, win }) => {
+  const ok = (n, c, x = '') => { log(c ? 'ok  ' : 'FAIL', n, x); }, wc = win.webContents;
+  const key = async (k, m = []) => { wc.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers: m }); wc.sendInputEvent({ type: 'keyUp', keyCode: k, modifiers: m }); await wait(60); };
+  const at = s => js(`const e = document.querySelector(${JSON.stringify(s)}); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]`);
+  const click = async (s, m = [], n = 1) => { const [x, y] = await at(s); for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x, y, button: 'left', clickCount: n, modifiers: m }); await wait(120); };
+  const wheel = async (s, dy, n = 1) => { const [x, y] = await at(s); await wait(350); for (let i = 0; i < n; i++) { wc.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: 0, deltaY: dy, canScroll: true }); await wait(60); } await wait(500); };
+  await js(`await openFolder(${JSON.stringify(P)})`); await wait(3000);
+  const t = await js(`return [...document.querySelectorAll('.th')].map(e => { const i = e.querySelector('.im'), b = i.getBoundingClientRect(), r = e.getBoundingClientRect(); return b.bottom <= r.bottom && b.height > 60; })`);
+  ok('thumbnails whole', t.length >= 20 && t.every(Boolean), t.length);
+  const n = () => js('return S.sel.size'); await click('.th:nth-child(2)'); await key('Down', ['shift']); await key('Right', ['shift']); ok('shift+arrows', await n() === 4, await n()); await key('Left', ['shift']); ok('shrinks back', await n() === 3, await n());
+  await key('Right'); ok('arrow alone', await n() === 1); await click('.th:nth-child(1)'); await click('.th:nth-child(6)', ['shift']); ok('shift+click', await n() === 6); await key('A', ['control']); ok('ctrl+A', await n() === t.length);
+  await click('.th:nth-child(1)'); await key('Right', ['shift']); await shot('ui-list'); const dir = path.join(P, 'out'); fs.mkdirSync(dir, { recursive: true }); fs.readdirSync(dir).forEach(f => fs.unlinkSync(path.join(dir, f)));
+  await js(`S.set.batchDir = ${JSON.stringify(dir)}; S.set.out = { fmt: 'jpg', q: 78, max: 1200 }`); await click('#savesel'); await js(`document.querySelector('#dlg').open || 0`);
+  const own = await js(`return S.set.batchDir`); await shot('ui-batch'); await click('#dlg .btns button:last-child'); for (let i = 0; i < 60 && fs.readdirSync(dir).filter(f => /jpg$/.test(f)).length < 2; i++) await wait(500); await wait(500); ok('two photos saved', fs.readdirSync(dir).length === 2, own === dir ? '' : 'wrong folder');
+  await click('.th:nth-child(1)'); await key('Enter'); for (let i = 0; i < 80 && !await js('return !!D()?.im'); i++) await wait(250); await wait(500);
+  const val = s => js(`return +document.querySelector(${JSON.stringify(s)}).value`), sl = await js(`const q = [...document.querySelectorAll('#edits .sl')].find(x => x.textContent === T('Contrast')); q.id = 'tsl'; return q.textContent`);
+  const v0 = await val('#tsl input[type=range]'); await wheel('#tsl input[type=range]', 120, 3); const v1 = await val('#tsl input[type=range]'); await wheel('#tsl label', -120, 1); const v2 = await val('#tsl input[type=range]');
+  ok('wheel changes ' + sl, v1 > v0 && v2 < v1, [v0, v1, v2].join(' > ')); ok('picture follows', await js('return D().edit.cam.con') === v2 && await js('return D().undo.length') > 0);
+  await click('#stage'); await click('#save'); ok('save dialog', await js(`return document.querySelector('#dlg').open && !!document.querySelector('#qp')`)); await js(`const q = document.querySelector('#qp'); q.value = 100; q.onchange()`); ok('quality preset', await val('#q') === 100); await wheel('#q', -120, 2); ok('wheel on quality', await val('#q') === 98, await val('#q')); await shot('ui-save'); await click('#dlg .btns button:first-child');
+  log('ALL OK');
+};
