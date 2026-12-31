@@ -16,7 +16,7 @@ Ajustările se salvează lângă poză, în `NUME.EXT.nativ`. RAW-ul nu este mod
 2. `npm install`, apoi `npm run dist` (pe Linux e nevoie de Wine 32+64 bit).
 
 ## Instalator prin GitHub
-Actions → „Instalator Windows” → Run workflow. GitHub construiește, instalează și pornește aplicația pe Windows; instalatorul apare la Artifacts.
+Actions → „Instalator Windows” → Run workflow. GitHub construiește, instalează și pornește aplicația pe Windows; dacă totul trece, instalatorul apare la [Releases](../../releases/latest).
 
 ## Teste
 `node test/colour.js poza.NEF` măsoară diferența față de culorile aparatului. `test/smoke.js` rulează scenariile `test/case-*.js` în aplicație (`NATIV_TEST`, `CASE`, `PHOTOS`, `SHOTS`).

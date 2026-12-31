@@ -78,3 +78,25 @@ jobs:
           path: dist/Nativ-Setup-*.exe
           if-no-files-found: error
           compression-level: 0
+  # Only runs when every check above passed. A version that is already published is left alone.
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: Nativ-Setup-Windows
+          path: dist
+      - name: Publish on the Releases page
+        run: |
+          f=$(ls dist/Nativ-Setup-*.exe); v=$(basename "$f" .exe); v=${v#Nativ-Setup-}
+          if gh release view "v$v" >/dev/null 2>&1; then echo "v$v is already published"; exit 0; fi
+          gh release create "v$v" "$f" --target "$GITHUB_SHA" --title "Nativ $v" --notes "Instalator pentru Windows (64 bit). Descarcă Nativ-Setup-$v.exe și pornește-l; nu cere cont, cheie sau drepturi de administrator."
+          sha256sum "$f"
