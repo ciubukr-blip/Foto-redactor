@@ -1,4 +1,4 @@
-importScripts('match.js', 'quickfix.js', 'hints.js'); const HINT_W = .2;
+importScripts('match.js', 'quickfix.js', 'hints.js', 'sharp.js'); const HINT_W = .2;
 const enc = v => { v = Math.min(1, Math.max(0, v)); return v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055; };
 // nx: edits another program already applied to the JPEG {gain:[r,g,b], exp, hi, sh, sat, con, vig, curve: table}. They are taken out of the learned look, so they stay adjustable.
 const contrast = (x, k) => { const S = x * x * (3 - 2 * x), F = x + (x - S); return k >= 0 ? x + (S + (S - x) * .35 * k - x) * k : x + (F + (.5 - F) * .35 - x) * -k; }; // as in the "tone" shader
@@ -16,7 +16,7 @@ function attempt(m, j, at, nx) {
   }
   const H = HINTS[m.hint]; if (H) for (let i = 0; i < H.length; i += 7) S.push({ c: [H[i] / 1e5, H[i + 1] / 1e5, H[i + 2] / 1e5], y: [H[i + 3] / 1000, H[i + 4] / 1000, H[i + 5] / 1000], r2: 0, w: H[i + 6] * HINT_W, u: .5, v: .5, hint: 1 });
   const P = Match.fit(S, m.rgbCam); let e = 0, n = 0; for (const s of S) if (s.w > .3 && !s.hint) { const a = Match.applyOne(P, s.c, s.r2); e += Math.abs(a[0] - s.y[0]) + Math.abs(a[1] - s.y[1]) + Math.abs(a[2] - s.y[2]); n += 3; }
-  delete P.res; return { P, err: n ? e / n : 1, turn: 0 };
+  delete P.res; return { P, err: n ? e / n : 1, turn: 0, j, at };
 }
 function mirror(d, w, h) { const s = new Uint32Array(d.buffer, d.byteOffset, w * h), o = new Uint32Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) o[y * w + x] = s[y * w + w - 1 - x]; return new Uint8ClampedArray(o.buffer); }
 onmessage = ({ data: m }) => {
@@ -25,6 +25,9 @@ onmessage = ({ data: m }) => {
     if (r.err > .03) { // turned or cropped by other software (Capture NX 2 rewrites the JPEG inside the NEF)
       const f = Match.locate(m.half, m.w, m.h, j.d, j.w, j.h); if (f) { const q = attempt(m, f.jpg, f.at, m.nx); q.turn = (4 - f.turn) % 4; q.box = [f.at.x / m.w, f.at.y / m.h, (f.at.x + f.jpg.w * f.at.s) / m.w, (f.at.y + f.jpg.h * f.at.s) / m.h]; if (q.err < r.err) r = q; }
     }
-    postMessage({ id: m.id, ...r });
+    if (r.P && r.err < .08) try { // how much the camera sharpened
+      const b = m.big && !m.nx ? { d: m.big, w: m.bw, h: m.bh } : null, look = (c, r2) => Match.applyOne(r.P, c, r2); r.sharp = Sharp.measure(m.half, m.w, m.h, b || r.j, b ? null : r.at, look, Match.halfTable); if (r.sharp && m.nx?.con > 0) r.sharp.amt /= 2 ** m.nx.con;
+    } catch { }
+    delete r.j; delete r.at; postMessage({ id: m.id, ...r });
   } catch (e) { postMessage({ id: m.id, error: String(e) }); }
 };

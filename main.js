@@ -30,6 +30,13 @@ const H = {
     if (!await free(to) || !await free(side(to))) throw Error('EXISTS'); await queue.get(side(f))?.catch(() => {}); await fsp.rename(f, to); if (fs.existsSync(side(f))) try { await fsp.rename(side(f), side(to)); } catch (e) { await fsp.rename(to, f); throw e; } return to; },
   protect: async (_, f, on) => { const m = (await fsp.stat(f)).mode; await fsp.chmod(f, on ? m & ~0o222 : m | 0o200); },
   mkdir: async (_, d, name) => { if (!name || /[\\/:*?"<>|]/.test(name) || /^\.|[. ]$/.test(name)) throw Error('BADNAME'); const p = path.join(d, name); if (fs.existsSync(p)) throw Error('EXISTS'); await fsp.mkdir(p); },
+  bigJpeg: async (_, f) => { // the full-size JPEG of a Canon CR3 (first track), which the decoder does not hand out
+    if (!/\.cr3$/i.test(f)) return null; const h = await fsp.open(f, 'r'); try {
+      const size = (await h.stat()).size, rd = async (p, n) => { const b = Buffer.alloc(Math.min(n, size - p)); await h.read(b, 0, b.length, p); return b; }; let moov = null;
+      for (let p = 0; p + 16 <= size;) { const b = await rd(p, 16); let n = b.readUInt32BE(0); if (n === 1) n = Number(b.readBigUInt64BE(8)); if (n < 8) break; if (b.toString('latin1', 4, 8) === 'moov') { if (n < 5e7) moov = await rd(p, n); break; } p += n; }
+      const kid = (b, t) => { for (let p = 8; b && p + 8 <= b.length;) { const n = b.readUInt32BE(p); if (n < 8) return null; if (b.toString('latin1', p + 4, p + 8) === t) return b.subarray(p, p + n); p += n; } return null; }, st = ['trak', 'mdia', 'minf', 'stbl'].reduce(kid, moov), z = kid(st, 'stsz'), c = kid(st, 'co64'); if (!z || !c) return null;
+      const len = z.readUInt32BE(12) || z.readUInt32BE(20), at = Number(c.readBigUInt64BE(16)); if (len < 1e5 || len > 1e8 || at + len > size) return null; const j = await rd(at, len); return j[0] === 0xff && j[1] === 0xd8 ? j : null;
+    } catch { return null; } finally { await h.close(); } },
   roots: async () => { const r = [['Pictures', app.getPath('pictures')], ['Desktop', app.getPath('desktop')], ['Home', os.homedir()]].filter(x => fs.existsSync(x[1])).map(([name, p]) => ({ name, path: p })); if (process.platform === 'win32') for (let i = 65; i < 91; i++) { const d = String.fromCharCode(i) + ':\\'; try { await fsp.access(d); r.push({ name: d, path: d, drive: true }); } catch {} } else r.push({ name: '/', path: '/', drive: true }); return r; },
   sideGet: (_, f) => readJson(side(f), null), sideSet: (_, f, d) => writeSafe(side(f), JSON.stringify(d)),
   settings: () => readJson(settingsFile(), {}), setSettings: async (_, d) => { await fsp.mkdir(app.getPath('userData'), { recursive: true }); await writeSafe(settingsFile(), JSON.stringify(d)); },

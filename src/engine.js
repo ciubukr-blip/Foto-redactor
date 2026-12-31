@@ -56,6 +56,8 @@ void main(){vec3 c=clamp(texture(T,uv()).rgb,0.,1.);float y=dot(c,vec3(.299,.587
  float g=exp2(-sh*1.5*(1.-smoothstep(0.,.65,l))+hi*1.3*smoothstep(.45,1.,l));float y=max(lum(c),1e-4),n=pow(y,g);vec3 k=c*(n/y);c=mix(k,c+n-y,.35);O=vec4(clamp(satu(c,1.+sat),0.,1.),1.);}`,
   lumOnly: `void main(){O=vec4(vec3(lum(texture(T,uv()).rgb)),1.);}`,
   gauss: `uniform vec2 dir;uniform float sig;void main(){vec2 p=1./sz;vec3 a=vec3(0.);float w=0.;int n=int(min(ceil(sig*2.5),60.));for(int i=-n;i<=n;i++){float x=float(i);float g=exp(-x*x/(2.*sig*sig));a+=g*texture(T,uv()+dir*x*p).rgb;w+=g;}O=vec4(a/w,1.);}`,
+  camsharp: `uniform sampler2D B;uniform float amt,thr;float df(vec2 u){return lum(texture(T,u).rgb)-lum(texture(B,u).rgb);}
+void main(){vec2 u=uv(),p=1./sz;float a=0.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++)a+=abs(df(u+vec2(x,y)*p));O=vec4(clamp(texture(T,u).rgb+df(u)*amt*smoothstep(thr*.5,thr+1e-4,a/9.),0.,1.),1.);}`, // judged on 3x3 pixels, so single noisy pixels do not stand out
   usm: `uniform sampler2D B;uniform float amt,thr;void main(){vec3 c=texture(T,uv()).rgb;float d=lum(c)-lum(texture(B,uv()).rgb);d*=smoothstep(thr*.5,thr+1e-4,abs(d));O=vec4(clamp(c+d*amt,0.,1.),1.);}`,
   highpass: `uniform sampler2D B;void main(){O=vec4(clamp(texture(T,uv()).rgb-texture(B,uv()).rgb+.5,0.,1.),1.);}`,
   nr: `uniform float stp,sl,sc;vec3 y(vec3 c){float l=lum(c);return vec3(l,c.r-l,c.b-l);}
@@ -313,8 +315,9 @@ class Engine {
     let t = this.tex(W, H); const N = cam.look === 'camera' ? null : im.neutral;
     this.draw('develop', { T: src, sz: [W, H], wb: wbGain(im, cam.wb), expo: 2 ** q.exp, vig: l.vig / 100, dist: l.dist / 400, caR: l.caR / 20000, caB: l.caB / 20000, hiP: cam.adl / 250, shP: cam.adl / 160, briP: cam.bri / 100, mid: midStop(im), G: cam.adl ? this.areas(im) : src, raw: im.raw ? 1 : 0, M: im.P ? im.P.M : [1, 0, 0, 0, 1, 0, 0, 0, 1], vg: im.P ? im.P.vg : [0, 0], C: im.curve || src, L: im.lut || this.nul3(), nSpot: spots.length, spot: spots.length ? spots.flatMap(p => [p.x, p.y, p.r, 1]) : undefined, spotO: spots.length ? spots.flatMap(p => [p.dx, p.dy]) : undefined }, t);
     if (l.nrL || l.nrC) t = this.nr(t, l.nrL, l.nrC);
+    const own = im.raw && im.sharp && cam.look === 'camera' ? im.sharp.amt * (1 + Math.min(0, cam.sharp) / 100) : 0; if (own > .02) t = this.pass('camsharp', t, { B: this.blur(t, im.sharp.r), amt: own, thr: im.sharp.thr || .008 }); // the camera's own sharpening, as found in its JPEG
     if (cam.con || cam.sat || cam.hue) t = this.pass('tone', t, { con: cam.con / 100, bri: 0, sat: cam.sat / 100, hue: rad(cam.hue) });
-    if (cam.sharp) t = this.pass('usm', t, { B: this.blur(t, 1), amt: cam.sharp / 60, thr: .004 });
+    if (cam.sharp > 0) t = this.pass('usm', t, { B: this.blur(t, 1), amt: cam.sharp / 60, thr: .004 });
     if (q.hi || q.sh || q.sat || q.con > 0) { const z = q.hi || q.sh, wt = QuickFix.weights(q.sh / 100, q.hi / 100); if (!this.qt) { const x = QuickFix.texture(), gl = this.gl; this.qt = { t: gl.createTexture() }; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.qt.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, x.w, x.h, 0, gl.RGBA, gl.FLOAT, x.d); this.filt(gl.LINEAR); }
       t = this.pass('quick', t, { B: z ? this.zoneMap(t) : t, Q: this.qt, ws: wt.slice(0, 3), wh: wt.slice(3, 6), dk: wt[6], qcon: Math.max(0, q.con / 100), satK: QuickFix.satK(q.sat / 100) }); }
     if (q.con < 0) t = this.pass('tone', t, { con: q.con / 100, bri: 0, sat: 0, hue: 0 });
